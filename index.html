@@ -1,0 +1,677 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MorseLink: peer-to-peer Morse practice chat</title>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+:root{
+  --bg:var(--background,#0d1117); --txt:var(--foreground,#e6edf3);
+  --pan:var(--card,#161b22); --ln:var(--border,#2a313c); --mut:#8b949e;
+  --dit:#3fd0ff; --dah:#ffa94d; --ok:#3fb950; --bad:#f85149; --acc:#c9a7ff; --well:#0b0f14; --chip:#21262d;
+}
+*{box-sizing:border-box}
+html.standalone body{background:#0d1117;color:#e6edf3;margin:0}
+body{font:15px/1.45 system-ui,"Segoe UI",sans-serif;color:var(--txt)}
+header{display:flex;flex-wrap:wrap;gap:8px 10px;align-items:center;padding:10px 14px;border:1px solid var(--ln);border-radius:12px;background:var(--pan);margin:10px 10px 0}
+h1{font-size:19px;margin:0 8px 0 0;letter-spacing:.5px}
+h1 span{color:var(--dah)}
+.grow{flex:1}
+button{background:var(--chip);color:var(--txt);border:1px solid var(--ln);border-radius:8px;padding:6px 12px;font:inherit;cursor:pointer}
+button:hover{border-color:#4a5462}
+button.primary{background:#1f6feb;border-color:#1f6feb;color:#fff}
+button.sm{padding:3px 8px;font-size:13px}
+input[type=text],select{background:var(--well);border:1px solid var(--ln);color:var(--txt);border-radius:8px;padding:6px 10px;font:inherit}
+#joinCode{text-transform:uppercase;letter-spacing:2px;width:9.5em}
+.status{font-size:13px;padding:4px 10px;border-radius:20px;background:var(--chip);color:var(--mut)}
+.status.ok{background:#12361d;color:#7ee787}.status.bad{background:#3d1416;color:#ffa198}.status.wait{background:#3b2a0b;color:#f2cc60}
+.status b{font-family:ui-monospace,Consolas,monospace;font-size:15px;letter-spacing:2px;color:#fff}
+details.settings{position:relative}
+details.settings summary{cursor:pointer;list-style:none;padding:6px 12px;border:1px solid var(--ln);border-radius:8px;background:var(--chip)}
+details.settings .sp{position:absolute;right:0;top:40px;z-index:20;width:300px;background:var(--pan);border:1px solid var(--ln);border-radius:12px;padding:12px;display:grid;gap:8px;box-shadow:0 10px 30px #0008}
+.sp label{display:grid;grid-template-columns:1fr auto;gap:2px 8px;font-size:13px}
+.sp label input[type=range]{grid-column:1/3}
+.sp label.cb{display:flex;gap:8px;align-items:center}
+.sp small{color:var(--mut);grid-column:1/3}
+main{display:grid;grid-template-columns:minmax(340px,1fr) minmax(420px,1.15fr);gap:10px;padding:10px;max-width:1400px;margin:0 auto}
+@media(max-width:920px){main{grid-template-columns:1fr}}
+.col{display:grid;gap:10px;align-content:start;min-width:0}
+.panel{background:var(--pan);border:1px solid var(--ln);border-radius:12px;padding:12px 14px;min-width:0}
+.panel h2{font-size:12px;text-transform:uppercase;letter-spacing:1.2px;color:var(--mut);margin:0 0 8px;display:flex;gap:8px;align-items:center}
+.log{height:280px;overflow:auto;display:flex;flex-direction:column;gap:8px;padding:4px;background:var(--well);border-radius:10px;border:1px solid var(--ln)}
+.msg{max-width:88%;padding:8px 10px;border-radius:10px;background:#1c2330;border:1px solid var(--ln);align-self:flex-start}
+.msg.me{align-self:flex-end;background:#132a45;border-color:#1f4a7a}
+.msg.sys{align-self:center;background:none;border:none;color:var(--mut);font-size:13px;text-align:center}
+.msg .hd{font-size:11px;color:var(--mut);margin-bottom:4px}
+.msg .tx{font-weight:700;letter-spacing:1px;margin:4px 0;font-family:ui-monospace,Consolas,monospace;font-size:16px}
+.msg .tx.hidden{font-weight:400;color:var(--mut);font-family:inherit;font-size:13px;letter-spacing:0}
+.msg .tx .ok{color:var(--ok)}.msg .tx .bad{color:var(--bad);text-decoration:underline}
+.msg .row{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+.msg .row input{width:150px;padding:3px 8px;font-size:13px;text-transform:uppercase}
+.verdict{font-size:12px;color:var(--mut)}
+.mc{display:flex;flex-wrap:wrap;gap:6px 9px;align-items:center;min-height:12px}
+.mc .ch{display:inline-flex;gap:3px;align-items:center;padding:3px;border-radius:4px;transition:background .1s}
+.mc .ch.on{background:#ffffff30;outline:1px solid #fff8}
+.mc .w{width:14px}
+.mc i{display:inline-block;height:6px;border-radius:3px}
+.mc i.d{width:6px;background:var(--dit)} .mc i.h{width:18px;background:var(--dah)}
+.partner{font-size:13px;color:var(--mut);margin:8px 0;display:flex;gap:8px;align-items:center;flex-wrap:wrap;min-height:22px}
+.led{width:12px;height:12px;border-radius:50%;background:#30363d;display:inline-block;flex:none}
+.led.on{background:var(--dah);box-shadow:0 0 10px var(--dah)}
+.compose{display:grid;gap:8px}
+.target{font-size:12px;padding:4px 8px;border-radius:6px;background:#3b2a0b;color:#f2cc60}
+.draftbox{background:var(--well);border:1px solid var(--ln);border-radius:10px;padding:8px 10px;min-height:62px}
+.draft{font-family:ui-monospace,Consolas,monospace;font-size:22px;font-weight:700;letter-spacing:2px;min-height:30px;word-break:break-all}
+.draft::after{content:"▌";color:var(--acc);animation:blink 1s steps(1) infinite;margin-left:2px}
+@keyframes blink{50%{opacity:0}}
+.bufrow{display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-size:13px;color:var(--mut)}
+.buf{font-family:ui-monospace,Consolas,monospace;font-size:26px;color:var(--txt);min-width:70px;letter-spacing:3px;line-height:1}
+.hintc b{color:var(--acc);font-size:16px}
+.bars{display:grid;grid-template-columns:auto 1fr auto;gap:5px 8px;align-items:center;font-size:12px;color:var(--mut)}
+.bar{position:relative;height:12px;background:var(--well);border:1px solid var(--ln);border-radius:6px;overflow:hidden}
+.bar .fill{position:absolute;left:0;top:0;bottom:0;width:0;background:var(--dit)}
+.bar .mark{position:absolute;top:0;bottom:0;width:2px;background:#ffffffa0}
+.bar .mk{position:absolute;top:0;font-size:9px;color:#fffc;padding-left:4px;line-height:12px}
+.blbl{min-width:120px;text-align:right}
+.keyrow{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+.keybtn{width:92px;height:92px;border-radius:50%;font-weight:800;font-size:18px;background:radial-gradient(circle at 35% 30%,#3a4352,#1b2029);border:3px solid #4a5462;user-select:none;touch-action:none;flex:none}
+.keybtn small{display:block;font-size:10px;font-weight:400;color:var(--mut)}
+.keybtn.down{background:radial-gradient(circle at 35% 30%,#ffd19a,#d9731f);border-color:#ffd19a;color:#111;box-shadow:0 0 22px #ffa94d88}
+.btns{display:flex;gap:6px;flex-wrap:wrap}
+.kbd{font-size:12px;color:var(--mut);line-height:1.8}
+kbd{background:var(--chip);border:1px solid var(--ln);border-bottom-width:2px;border-radius:5px;padding:0 5px;font:12px ui-monospace,Consolas,monospace;color:var(--txt)}
+.tabs{display:flex;gap:4px;margin-left:auto}
+.tabs button{padding:3px 10px;font-size:12px;text-transform:none;letter-spacing:0}
+.tabs button.on{background:var(--acc);color:#111;border-color:var(--acc)}
+#chart{position:relative;transition:filter .2s}
+#chart.veiled .chartbody{filter:blur(9px);pointer-events:none}
+#chart.veiled::after{content:"Chart hidden: test yourself!";position:absolute;inset:40px 0 0;display:grid;place-items:center;font-weight:700;color:var(--acc)}
+.tip{font-size:13px;color:var(--mut);margin:4px 0 6px}
+.tip b.d{color:var(--dit)} .tip b.h{color:var(--dah)}
+#tree svg{width:100%;height:auto;display:block}
+#tree line{stroke-width:2.5;opacity:.33;transition:opacity .1s}
+#tree line.dit{stroke:var(--dit)} #tree line.dah{stroke:var(--dah)}
+#tree line.path{opacity:1;stroke-width:5}
+#tree .node circle{fill:#1c2330;stroke:#4a5462;stroke-width:1.5;transition:fill .1s}
+#tree .node.empty circle{fill:#30363d;stroke:none}
+#tree .node text{fill:var(--txt);font-weight:700;font-size:16px;text-anchor:middle;dominant-baseline:central;pointer-events:none;font-family:ui-monospace,Consolas,monospace}
+#tree .node{cursor:pointer}
+#tree .node.path circle{stroke:#fff;fill:#2b3648}
+#tree .node.cur circle{fill:var(--acc);stroke:#fff;stroke-width:2.5}
+#tree .node.cur text{fill:#111}
+#tree .node.flash circle{fill:var(--ok)}
+#tree .elab{font-size:12px;font-weight:700}
+#tree .elab.dit{fill:var(--dit)} #tree .elab.dah{fill:var(--dah);text-anchor:end}
+.nums{font-size:12px;color:var(--mut);margin-top:4px}
+.nums code{color:var(--txt)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:6px}
+.sect{font-size:11px;color:var(--mut);text-transform:uppercase;letter-spacing:1px;margin:10px 0 4px}
+.card{background:#1c2330;border:1px solid var(--ln);border-radius:8px;padding:5px 8px;cursor:pointer;transition:opacity .1s}
+.card .top{display:flex;justify-content:space-between;align-items:baseline}
+.card b{font-size:20px;font-family:ui-monospace,Consolas,monospace}
+.card .fl{font-size:10px;color:var(--mut)}
+.card .snd{font-size:11px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.card .mc{margin:3px 0}
+.card.cand{border-color:var(--acc)} .card.match{background:#3a2d5c;border-color:var(--acc)}
+.card.dim{opacity:.28}
+.card.flash{background:#12361d}
+.hear{display:flex;gap:6px;margin-bottom:6px}
+.hear input{flex:1}
+.prow{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin-bottom:6px}
+.prow label{font-size:13px;color:var(--mut);display:flex;gap:5px;align-items:center}
+.pq{font-size:68px;font-weight:800;text-align:center;font-family:ui-monospace,Consolas,monospace;line-height:1.1;min-height:76px}
+.phint{text-align:center;min-height:20px;display:flex;justify-content:center}
+.fb{text-align:center;min-height:24px;font-size:14px;margin:4px 0}
+.fb.ok{color:var(--ok)}.fb.bad{color:var(--bad)}
+.pscore{display:flex;gap:16px;align-items:center;font-size:13px;color:var(--mut);margin:6px 0;flex-wrap:wrap}
+.pscore b{color:var(--txt);font-size:16px}
+.stats{display:grid;grid-template-columns:repeat(auto-fill,minmax(36px,1fr));gap:4px}
+.st{text-align:center;border-radius:6px;padding:3px 0;font-weight:700;font-size:14px;background:var(--chip);font-family:ui-monospace,Consolas,monospace}
+.st small{display:block;font-weight:400;font-size:10px;opacity:.85;font-family:system-ui}
+#toast{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#3d1416;color:#ffa198;padding:8px 14px;border-radius:8px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:50}
+#toast.show{opacity:1}
+</style>
+</head>
+<body>
+<header>
+  <h1>Morse<span>Link</span></h1>
+  <button id="hostBtn" class="primary">Host a room</button>
+  <span style="color:var(--mut);font-size:13px">or</span>
+  <input id="joinCode" type="text" placeholder="ROOM CODE" maxlength="5">
+  <button id="joinBtn">Join</button>
+  <button id="leaveBtn" hidden>Leave</button>
+  <span id="status" class="status">Not connected: a practice bot will reply</span>
+  <span class="grow"></span>
+  <input data-s="name" type="text" maxlength="16" placeholder="Your name" style="width:8.5em">
+  <details class="settings"><summary>⚙ Settings</summary>
+    <div class="sp">
+      <label>Speed <output data-o="wpm"></output><input data-s="wpm" type="range" min="5" max="25" step="1"><small>Sets how long counts as DAH when you key, and how fast Morse plays back.</small></label>
+      <label>Pause tolerance <output data-o="gap"></output><input data-s="gap" type="range" min="1" max="3" step="0.25"><small>How long you can pause before a letter ends. Raise it while you're learning.</small></label>
+      <label>Playback spacing <output data-o="farns"></output><input data-s="farns" type="range" min="1" max="3" step="0.25"><small>Farnsworth spacing: letters play at full speed with extra gaps between them. Easier to copy.</small></label>
+      <label>Tone <output data-o="tone"></output><input data-s="tone" type="range" min="400" max="900" step="10"></label>
+      <label>Volume <output data-o="vol"></output><input data-s="vol" type="range" min="0" max="1" step="0.05"></label>
+      <label class="cb"><input data-s="blind" type="checkbox"> Blind copy: hide incoming text, you guess it</label>
+      <label class="cb"><input data-s="autoplay" type="checkbox"> Auto-play incoming messages</label>
+      <label class="cb"><input data-s="live" type="checkbox"> Hear partner's key live, as they tap</label>
+    </div>
+  </details>
+</header>
+
+<main>
+  <div class="col">
+    <section class="panel">
+      <h2>Chat</h2>
+      <div id="log" class="log"></div>
+      <div class="partner"><span id="pled" class="led"></span><span id="pname">Partner</span><span id="pbuf" class="buf" style="font-size:16px;min-width:0"></span><span id="pdraft"></span></div>
+      <div class="compose">
+        <div id="target" class="target" hidden>✋ Your keying is going to the Practice drill. Stop the drill to chat.</div>
+        <div class="draftbox"><div id="draft" class="draft"></div><div id="draftMorse"></div></div>
+        <div class="bufrow">Now keying: <span id="buf" class="buf"></span><span id="bufHint" class="hintc"></span></div>
+        <div class="bars">
+          <span>Press</span><div class="bar"><div id="pressFill" class="fill"></div><div class="mark" style="left:50%"></div><span class="mk" style="left:50%">DAH →</span></div><span id="pressLbl" class="blbl"></span>
+          <span>Pause</span><div class="bar"><div id="gapFill" class="fill" style="background:var(--acc)"></div><div class="mark" style="left:42.86%"></div><span class="mk" style="left:42.86%">letter</span><div class="mark" style="left:calc(100% - 2px)"></div></div><span id="gapLbl" class="blbl"></span>
+        </div>
+        <div class="keyrow">
+          <button id="keyBtn" class="keybtn">KEY<small>hold me</small></button>
+          <div style="display:grid;gap:6px">
+            <div class="btns">
+              <button id="sendBtn" class="primary">Send ⏎</button>
+              <button id="bsBtn">⌫ Delete</button>
+              <button id="clrBtn">Clear</button>
+              <button id="hearBtn">▶ Hear my draft</button>
+            </div>
+            <div class="kbd">
+              Hold <kbd>Space</kbd> = straight key (short = di, long = DAH) &nbsp;·&nbsp; or tap <kbd>J</kbd> = di, <kbd>K</kbd> = DAH<br>
+              <kbd>Enter</kbd> send &nbsp;·&nbsp; <kbd>Backspace</kbd> delete &nbsp;·&nbsp; <kbd>Esc</kbd> cancel current letter
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div class="col">
+    <section class="panel" id="chart">
+      <h2>Letter chart <span class="tabs"><button data-tab="tree" class="on">Tree</button><button data-tab="table">Table</button></span></h2>
+      <div class="chartbody">
+        <div id="tabTree">
+          <div class="tip">Start at the top. Every <b class="d">di (short)</b> goes <b class="d">left</b>, every <b class="h">DAH (long)</b> goes <b class="h">right</b>. Where you stop is your letter. Short codes sit near the top, and those are the most common letters. Click any letter to hear it.</div>
+          <div id="tree"></div>
+          <div class="nums">Numbers are always 5 long. <code>1–5</code> start with dits and fill with DAHs: 1 = <code>·−−−−</code> … 5 = <code>·····</code>. <code>6–0</code> are the flip: 6 = <code>−····</code> … 0 = <code>−−−−−</code>.</div>
+        </div>
+        <div id="tabTable" hidden>
+          <div class="hear"><input id="hearInp" type="text" placeholder="Type anything to hear it in Morse…" maxlength="80"><button id="hearGo">▶ Play</button></div>
+          <div class="tip">While you key, letters that still fit light up and the rest fade. "flip" is the letter with every di and DAH swapped (A ↔ N), which helps you remember them in pairs.</div>
+          <div id="table"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel" id="practice">
+      <h2>Practice drill</h2>
+      <div class="prow">
+        <select id="pmode"><option value="listen">👂 Listen → type the letter</option><option value="key">✋ See a letter → key it</option></select>
+        <select id="plesson"></select>
+        <button id="pstart" class="primary">Start</button>
+      </div>
+      <div class="prow">
+        <label><input type="checkbox" id="phint"> Show code hint</label>
+        <label><input type="checkbox" id="phide"> Hide chart</label>
+      </div>
+      <div id="pq" class="pq">–</div>
+      <div id="phintTxt" class="phint"></div>
+      <div id="pfb" class="fb">Pick a mode and a lesson, then press Start.</div>
+      <div class="pscore"><span>Score <b id="pscore">0/0</b></span><span>Streak <b id="pstreak">0</b></span><span>Best <b id="pbest">0</b></span><span class="grow"></span><button id="preset" class="sm">Reset stats</button></div>
+      <div id="pstats" class="stats"></div>
+      <div class="tip" style="margin-top:6px">Tiles show your accuracy per letter (red to green). Letters you miss come up more often.</div>
+    </section>
+  </div>
+</main>
+<div id="toast"></div>
+
+<script>
+"use strict";
+if (window.top === window) document.documentElement.classList.add('standalone');
+
+/* ---------- Morse data ---------- */
+const MORSE={A:'.-',B:'-...',C:'-.-.',D:'-..',E:'.',F:'..-.',G:'--.',H:'....',I:'..',J:'.---',K:'-.-',L:'.-..',M:'--',N:'-.',O:'---',P:'.--.',Q:'--.-',R:'.-.',S:'...',T:'-',U:'..-',V:'...-',W:'.--',X:'-..-',Y:'-.--',Z:'--..',
+'0':'-----','1':'.----','2':'..---','3':'...--','4':'....-','5':'.....','6':'-....','7':'--...','8':'---..','9':'----.',
+'.':'.-.-.-',',':'--..--','?':'..--..','/':'-..-.','=':'-...-'};
+const REV={}; for (const k in MORSE) REV[MORSE[k]]=k;
+const flip=c=>[...c].map(s=>s==='.'?'-':'.').join('');
+const sound=c=>[...c].map((s,i)=>s==='.'?(i===c.length-1?'dit':'di'):'DAH').join('-');
+const pretty=c=>c.replace(/\./g,'·').replace(/-/g,'−');
+const clean=t=>[...String(t||'').toUpperCase()].filter(ch=>ch===' '||MORSE[ch]).join('').replace(/ +/g,' ').slice(0,200);
+const AZ='ABCDEFGHIJKLMNOPQRSTUVWXYZ';
+const LESSONS=[
+  {name:'Lesson 1: E T I A N M', letters:'ETIANM'},
+  {name:'Lesson 2: + S U R W D K G O', letters:'ETIANMSURWDKGO'},
+  {name:'Lesson 3: all letters', letters:AZ},
+  {name:'Lesson 4: + numbers', letters:AZ+'0123456789'},
+  {name:'Lesson 5: + . , ? /', letters:AZ+'0123456789.,?/'},
+];
+const WORDS=('AT AN IN IT ME TEA EAT ATE TEN NET TIN MAN MEN MAT MET MEAT MEAN NAME TAME TEAM TIME MINE MINT MAIN ANT TAN TIE AIM EMIT ITEM MATE NEAT MEANT TENT NINE AMEN TINT INMATE '+
+ 'SO DO NO GO ON TO US OK SUN RUN DOG GOD GOOD WORD SWORD ROAD MUSK DUSK DRUM DREAM STORM WIND RAIN STAR MOON SOUND KNOW WORK MORSE ROUTE SIGNAL SOS RADIO TOWN DOOR GUARD SKATE '+
+ 'HI HEY HELLO YES COPY OVER ROGER BRO NICE CODE FLIPPER QUICK FOX JUMP LAZY ZERO HELP PIZZA CHIP BLUE WAVE LOUD SECRET AGENT MAX FUN '+
+ '73 88 101 2026 4U CQ QTH R2D2').split(' ');
+const $=s=>document.querySelector(s);
+
+/* ---------- Settings ---------- */
+const DEF={name:'',wpm:10,gap:2,farns:1.5,tone:600,vol:0.6,blind:false,autoplay:true,live:true};
+const store={get(k,d){try{return JSON.parse(localStorage.getItem(k))??d}catch{return d}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch{}}};
+const S=Object.assign({},DEF,store.get('morselink.s',{}));
+const unit=()=>1200/S.wpm;
+const FMT={wpm:v=>v+' wpm',gap:v=>'×'+v,farns:v=>'×'+v,tone:v=>v+' Hz',vol:v=>Math.round(v*100)+'%'};
+document.querySelectorAll('[data-s]').forEach(el=>{
+  const k=el.dataset.s;
+  if(el.type==='checkbox') el.checked=!!S[k]; else el.value=S[k];
+  el.addEventListener('input',()=>{
+    S[k]= el.type==='checkbox'?el.checked : el.type==='range'?+el.value : el.value;
+    store.set('morselink.s',S); labels();
+    if(k==='name') send({t:'hello',name:S.name||'Anon'});
+  });
+});
+function labels(){document.querySelectorAll('[data-o]').forEach(o=>o.textContent=FMT[o.dataset.o](S[o.dataset.o]))}
+labels();
+
+/* ---------- Audio ---------- */
+let ac=null;
+function audio(){ if(!ac) ac=new (window.AudioContext||window.webkitAudioContext)(); if(ac.state==='suspended') ac.resume(); return ac; }
+class Voice{
+  constructor(df){this.df=df;this.osc=null;this.g=null}
+  on(){ const a=audio(); if(!this.osc){ this.g=a.createGain(); this.g.gain.value=0; this.osc=a.createOscillator(); this.osc.connect(this.g).connect(a.destination); this.osc.start(); }
+    this.osc.frequency.value=S.tone+this.df; const t=a.currentTime; this.g.gain.cancelScheduledValues(t); this.g.gain.setTargetAtTime(S.vol*0.3,t,0.004); }
+  off(){ if(!this.g) return; const t=ac.currentTime; this.g.gain.cancelScheduledValues(t); this.g.gain.setTargetAtTime(0,t,0.004); }
+}
+const meVoice=new Voice(0), partnerVoice=new Voice(160);
+let play=null;
+function stopPlayback(){ if(!play) return; try{play.osc.stop()}catch{} play.timers.forEach(clearTimeout); if(play.onChar) play.onChar(null,-1); play=null; }
+function playText(text,{wpm=S.wpm,df=0,onChar=null}={}){
+  stopPlayback();
+  const a=audio(), u=1200/wpm/1000, fu=u*S.farns, vol=S.vol*0.3, r=0.005;
+  const osc=a.createOscillator(), g=a.createGain(); osc.frequency.value=S.tone+df; g.gain.value=0; osc.connect(g).connect(a.destination);
+  const t0=a.currentTime+0.05; let t=t0; const timers=[];
+  [...String(text).toUpperCase()].forEach((ch,ci)=>{
+    if(ch===' '){ t+=4*fu; return; }
+    const code=MORSE[ch]; if(!code) return;
+    if(onChar){ const at=(t-a.currentTime)*1000; timers.push(setTimeout(()=>onChar(ch,ci),at)); }
+    [...code].forEach((s,i)=>{ const d=(s==='.'?1:3)*u;
+      g.gain.setValueAtTime(0,t); g.gain.linearRampToValueAtTime(vol,t+r); g.gain.setValueAtTime(vol,t+d-r); g.gain.linearRampToValueAtTime(0,t+d);
+      t+=d; if(i<code.length-1) t+=u; });
+    t+=3*fu;
+  });
+  osc.start(t0); osc.stop(t+0.05);
+  const p={osc,timers,onChar}; play=p;
+  timers.push(setTimeout(()=>{ if(play===p){ if(onChar) onChar(null,-1); play=null; } },(t-a.currentTime)*1000));
+}
+
+/* ---------- Chart: tree + table ---------- */
+function buildTree(){
+  const W=660,top=28,dy=68; let edges='',nodes='';
+  const X=(d,i)=>(i+.5)*W/(1<<d), Y=d=>top+d*dy;
+  const codeOf=(d,i)=>{let c='';for(let b=d-1;b>=0;b--)c+=(i>>b)&1?'-':'.';return c};
+  for(let d=1;d<=4;d++) for(let i=0;i<(1<<d);i++){
+    const c=codeOf(d,i);
+    edges+=`<line data-code="${c}" class="${i&1?'dah':'dit'}" x1="${X(d-1,i>>1)}" y1="${Y(d-1)}" x2="${X(d,i)}" y2="${Y(d)}"/>`;
+    const L=REV[c];
+    nodes+= L ? `<g class="node" data-code="${c}"><circle cx="${X(d,i)}" cy="${Y(d)}" r="15"/><text x="${X(d,i)}" y="${Y(d)}">${L}</text></g>`
+              : `<g class="node empty" data-code="${c}"><circle cx="${X(d,i)}" cy="${Y(d)}" r="4"/></g>`;
+  }
+  nodes=`<g class="node root" data-code=""><circle cx="${W/2}" cy="${top}" r="22"/><text x="${W/2}" y="${top}" style="font-size:10px">START</text></g>`+nodes;
+  const lab=`<text class="elab dit" x="${W*0.27}" y="${top+20}">← di</text><text class="elab dah" x="${W*0.73}" y="${top+20}">DAH →</text>`;
+  $('#tree').innerHTML=`<svg viewBox="0 0 ${W} ${Y(4)+24}" role="img" aria-label="Morse code tree">${edges}${lab}${nodes}</svg>`;
+  $('#tree').addEventListener('click',e=>{ const n=e.target.closest('.node'); if(!n) return; const L=REV[n.dataset.code]; if(L) previewLetter(L); });
+}
+function buildTable(){
+  const groups=[['1 symbol','ET'],['2 symbols','IANM'],['3 symbols','SURWDKGO'],['4 symbols','HVFLPJBXCYZQ'],['Numbers','1234567890'],['Punctuation','.,?/=']];
+  const box=$('#table');
+  for(const [title,chars] of groups){
+    const h=document.createElement('div'); h.className='sect'; h.textContent=title; box.append(h);
+    const g=document.createElement('div'); g.className='grid';
+    for(const ch of chars){
+      const c=MORSE[ch], f=REV[flip(c)];
+      const card=document.createElement('div'); card.className='card'; card.dataset.code=c; card.dataset.ch=ch;
+      const top=document.createElement('div'); top.className='top';
+      const b=document.createElement('b'); b.textContent=ch; top.append(b);
+      if(f){ const fl=document.createElement('span'); fl.className='fl'; fl.textContent='flip: '+f; top.append(fl); }
+      const snd=document.createElement('div'); snd.className='snd'; snd.textContent=sound(c);
+      card.append(top,morseEl(ch),snd);
+      card.addEventListener('click',()=>previewLetter(ch));
+      g.append(card);
+    }
+    box.append(g);
+  }
+}
+function highlightTree(code){
+  const t=$('#tree'); t.querySelectorAll('.path,.cur').forEach(e=>e.classList.remove('path','cur'));
+  if(code==null) return;
+  for(let k=1;k<=Math.min(code.length,4);k++) t.querySelectorAll(`[data-code="${code.slice(0,k)}"]`).forEach(e=>e.classList.add('path'));
+  const n=t.querySelector(`.node[data-code="${code}"]`); (n||(code===''?t.querySelector('.root'):null))?.classList.add('cur');
+}
+function highlightTable(buf){
+  document.querySelectorAll('#table .card').forEach(c=>{
+    const code=c.dataset.code;
+    c.classList.toggle('match',!!buf&&code===buf);
+    c.classList.toggle('cand',!!buf&&code!==buf&&code.startsWith(buf));
+    c.classList.toggle('dim',!!buf&&!code.startsWith(buf));
+  });
+}
+let clearHL=null;
+function showCode(code,ms=1400){ clearTimeout(clearHL); highlightTree(code); if(ms) clearHL=setTimeout(()=>{ if(!K.buf) highlightTree(null); },ms); }
+function previewLetter(ch){
+  playText(ch); showCode(MORSE[ch]);
+  document.querySelectorAll(`#table .card`).forEach(c=>{ if(c.dataset.ch===ch){ c.classList.add('flash'); setTimeout(()=>c.classList.remove('flash'),700); } });
+}
+document.querySelectorAll('.tabs button').forEach(b=>b.addEventListener('click',()=>{
+  document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('on',x===b));
+  $('#tabTree').hidden=b.dataset.tab!=='tree'; $('#tabTable').hidden=b.dataset.tab!=='table';
+}));
+const hearGo=()=>{ const t=clean($('#hearInp').value); if(t) playText(t); };
+$('#hearGo').onclick=hearGo;
+$('#hearInp').addEventListener('keydown',e=>{ if(e.key==='Enter') hearGo(); });
+
+function morseEl(text){
+  const wrap=document.createElement('div'); wrap.className='mc';
+  [...text].forEach((ch,idx)=>{
+    if(ch===' '){ const w=document.createElement('span'); w.className='w'; wrap.append(w); return; }
+    const c=MORSE[ch]; if(!c) return;
+    const sp=document.createElement('span'); sp.className='ch'; sp.dataset.i=idx; sp.title=ch+'  '+sound(c);
+    for(const s of c){ const i=document.createElement('i'); i.className=s==='.'?'d':'h'; sp.append(i); }
+    wrap.append(sp);
+  });
+  return wrap;
+}
+
+/* ---------- Keyer ---------- */
+const K={down:false,downAt:0,upAt:0,buf:'',pending:false,wordPending:false};
+let draft='';
+const practiceKeying=()=>P.active&&P.mode==='key';
+function keyDown(){
+  if(K.down) return; K.down=true; K.downAt=performance.now(); K.wordPending=false;
+  meVoice.on(); send({t:'down'}); $('#keyBtn').classList.add('down');
+}
+function keyUp(){
+  if(!K.down) return; K.down=false; const d=performance.now()-K.downAt;
+  meVoice.off(); send({t:'up'}); $('#keyBtn').classList.remove('down');
+  addSym(d<2*unit()?'.':'-');
+}
+function tapSym(s){
+  if(K.down) return;
+  const dur=(s==='.'?1:3)*unit();
+  meVoice.on(); send({t:'down'}); $('#keyBtn').classList.add('down');
+  setTimeout(()=>{ if(!K.down){ meVoice.off(); $('#keyBtn').classList.remove('down'); } send({t:'up'}); },dur);
+  K.wordPending=false; addSym(s,dur);
+  $('#pressFill').style.width=(s==='.'?25:75)+'%'; $('#pressFill').style.background=s==='.'?'var(--dit)':'var(--dah)'; $('#pressLbl').textContent=s==='.'?'di':'DAH';
+}
+function addSym(s,extra=0){
+  if(K.buf.length>=6){ toast('No letter is that long, so it was cancelled. Pause between letters!'); K.buf=''; }
+  K.buf+=s; K.upAt=performance.now()+extra; K.pending=true; updateBuffer();
+}
+function commitLetter(){
+  const code=K.buf, ch=REV[code]; K.buf=''; K.pending=false; updateBuffer();
+  if(!code) return;
+  if(practiceKeying()){ practiceAnswer(ch||null,code); return; }
+  if(ch){ draft=(draft+ch).slice(0,200); renderDraft(); showCode(code,700); }
+  else toast(`${pretty(code)} isn't a letter. Check the chart!`);
+}
+function commitSpace(){ if(practiceKeying()) return; if(draft && !draft.endsWith(' ')){ draft+=' '; renderDraft(); } }
+function updateBuffer(){
+  $('#buf').textContent=pretty(K.buf);
+  const h=$('#bufHint'); h.textContent='';
+  if(K.buf){
+    clearTimeout(clearHL); highlightTree(K.buf);
+    const exact=REV[K.buf], more=Object.keys(MORSE).filter(k=>MORSE[k].startsWith(K.buf)&&MORSE[k]!==K.buf&&MORSE[k].length<=K.buf.length+2);
+    if(exact){ h.append('= '); const b=document.createElement('b'); b.textContent=exact; h.append(b); }
+    if(more.length) h.append((exact?'  ·  ':'')+'keep going for: '+more.slice(0,8).join(' '));
+    if(!exact&&!more.length) h.append('no letter matches. Press Esc');
+  } else highlightTree(null);
+  highlightTable(K.buf);
+  if(!practiceKeying()) send({t:'draft',text:draft,buf:K.buf});
+}
+function renderDraft(){
+  $('#draft').textContent=draft; const m=$('#draftMorse'); m.replaceChildren(morseEl(draft));
+  send({t:'draft',text:draft,buf:K.buf});
+}
+function cancelLetter(){ K.buf=''; K.pending=false; K.wordPending=false; updateBuffer(); }
+function backspace(){ if(K.buf){ cancelLetter(); return; } draft=draft.slice(0,-1); renderDraft(); }
+function sendMessage(){
+  if(K.buf&&!practiceKeying()) commitLetter();
+  K.wordPending=false;
+  const text=clean(draft).trim(); if(!text) return;
+  addMsg({me:true,text,wpm:S.wpm});
+  if(conn&&conn.open) send({t:'msg',text,wpm:S.wpm}); else botReply();
+  draft=''; renderDraft();
+}
+
+const pressFill=$('#pressFill'),gapFill=$('#gapFill'),pressLbl=$('#pressLbl'),gapLbl=$('#gapLbl');
+function tick(){
+  const now=performance.now(), u=unit();
+  if(K.down){
+    const d=now-K.downAt, dah=d>=2*u;
+    pressFill.style.width=Math.min(d/(4*u),1)*100+'%';
+    pressFill.style.background=dah?'var(--dah)':'var(--dit)';
+    pressLbl.textContent=dah?'DAH':'di';
+    gapFill.style.width='0%'; gapLbl.textContent='';
+  } else if(K.pending||K.wordPending){
+    const g=Math.max(0,now-K.upAt), lg=3*u*S.gap, wg=7*u*S.gap;
+    gapFill.style.width=Math.min(g/wg,1)*100+'%';
+    gapLbl.textContent= g<lg?'same letter…': g<wg?'letter done':'word space';
+    if(K.pending&&g>=lg){ K.wordPending=!practiceKeying(); commitLetter(); }
+    if(K.wordPending&&g>=wg){ K.wordPending=false; commitSpace(); }
+  } else { gapFill.style.width='0%'; gapLbl.textContent=''; }
+  requestAnimationFrame(tick);
+}
+
+/* ---------- Input wiring ---------- */
+const isTextField=el=>el&&(el.tagName==='TEXTAREA'||(el.tagName==='INPUT'&&/^(text|search|number|password)$/.test(el.type)));
+document.addEventListener('keydown',e=>{
+  if(isTextField(e.target)){ if(e.key==='Escape') e.target.blur(); return; }
+  if(e.ctrlKey||e.metaKey||e.altKey) return;
+  const k=e.key;
+  if(P.active&&P.mode==='listen'){
+    if(k===' '||k==='Enter'){ e.preventDefault(); if(!e.repeat&&P.cur) playText(P.cur); return; }
+    if(k.length===1&&MORSE[k.toUpperCase()]){ e.preventDefault(); practiceAnswer(k.toUpperCase()); return; }
+    if(k==='Escape'){ stopPractice(); return; }
+    return;
+  }
+  if(k===' '){ e.preventDefault(); if(!e.repeat) keyDown(); return; }
+  if(k==='j'||k==='J'||k==='.'){ e.preventDefault(); if(!e.repeat) tapSym('.'); return; }
+  if(k==='k'||k==='K'||k==='-'){ e.preventDefault(); if(!e.repeat) tapSym('-'); return; }
+  if(k==='Enter'){ e.preventDefault(); sendMessage(); return; }
+  if(k==='Backspace'){ e.preventDefault(); backspace(); return; }
+  if(k==='Escape'){ cancelLetter(); return; }
+});
+document.addEventListener('keyup',e=>{ if(e.key===' '&&!isTextField(e.target)){ e.preventDefault(); keyUp(); } });
+window.addEventListener('blur',keyUp);
+const kb=$('#keyBtn');
+kb.addEventListener('pointerdown',e=>{ e.preventDefault(); kb.setPointerCapture(e.pointerId); keyDown(); });
+['pointerup','pointercancel','lostpointercapture'].forEach(ev=>kb.addEventListener(ev,keyUp));
+kb.addEventListener('contextmenu',e=>e.preventDefault());
+$('#sendBtn').onclick=sendMessage; $('#bsBtn').onclick=backspace;
+$('#clrBtn').onclick=()=>{ cancelLetter(); draft=''; renderDraft(); };
+$('#hearBtn').onclick=()=>{ const t=clean(draft).trim(); if(t) playText(t); else toast('Your draft is empty. Key something first!'); };
+document.addEventListener('change',e=>{ if(e.target.matches('select,input[type=checkbox],input[type=range]')) e.target.blur(); });
+
+let toastT=null;
+function toast(m){ const t=$('#toast'); t.textContent=m; t.classList.add('show'); clearTimeout(toastT); toastT=setTimeout(()=>t.classList.remove('show'),2600); }
+
+/* ---------- Chat log ---------- */
+const log=$('#log');
+function sysMsg(text){ const m=document.createElement('div'); m.className='msg sys'; m.textContent=text; log.append(m); log.scrollTop=log.scrollHeight; }
+function btn(label,fn,cls='sm'){ const b=document.createElement('button'); b.className=cls; b.textContent=label; b.onclick=fn; return b; }
+function addMsg({me,name='',text,wpm}){
+  const m=document.createElement('div'); m.className='msg'+(me?' me':'');
+  const hd=document.createElement('div'); hd.className='hd';
+  hd.textContent=(me?'You':name)+' · '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})+' · '+wpm+' wpm';
+  const mc=morseEl(text), tx=document.createElement('div'); tx.className='tx';
+  const row=document.createElement('div'); row.className='row';
+  const playMsg=()=>playText(text,{wpm,df:me?0:160,onChar:(ch,i)=>{
+    mc.querySelectorAll('.ch.on').forEach(e=>e.classList.remove('on'));
+    if(ch){ mc.querySelector(`.ch[data-i="${i}"]`)?.classList.add('on'); if(!K.buf) showCode(MORSE[ch],0); }
+    else if(!K.buf) highlightTree(null);
+  }});
+  row.append(btn('▶ Play',playMsg));
+  if(!me&&S.blind){
+    tx.textContent='🙈 Text hidden. Listen and type what you hear:'; tx.classList.add('hidden');
+    const inp=document.createElement('input'); inp.type='text'; inp.placeholder='your copy'; inp.maxLength=200;
+    const verdict=document.createElement('span'); verdict.className='verdict';
+    const reveal=(guess)=>{
+      tx.classList.remove('hidden'); tx.replaceChildren();
+      if(guess==null){ tx.textContent=text; }
+      else{
+        let right=0, letters=0;
+        [...text].forEach((ch,i)=>{ const s=document.createElement('span'); s.textContent=ch;
+          if(ch!==' '){ letters++; if(guess[i]===ch){ right++; s.className='ok'; } else s.className='bad'; }
+          tx.append(s); });
+        verdict.textContent= guess===text?'✓ Perfect copy!':`${right}/${letters} letters right. You wrote: ${guess||'(nothing)'}`;
+      }
+      inp.remove(); chk.remove(); rv.remove();
+    };
+    const chk=btn('Check',()=>reveal(clean(inp.value).trim()));
+    const rv=btn('Reveal',()=>reveal(null));
+    inp.addEventListener('keydown',e=>{ if(e.key==='Enter') chk.click(); });
+    row.append(inp,chk,rv,verdict);
+  } else tx.textContent=text;
+  m.append(hd,mc,tx,row); log.append(m); log.scrollTop=log.scrollHeight;
+  if(!me&&S.autoplay) setTimeout(playMsg,250);
+}
+function botReply(){
+  setTimeout(()=>{
+    const letters=LESSONS[P.lesson].letters;
+    const pool=WORDS.filter(w=>[...w].every(c=>letters.includes(c)));
+    const pick=()=>pool.length?pool[Math.random()*pool.length|0]:[...Array(3)].map(()=>letters[Math.random()*letters.length|0]).join('');
+    const text=Math.random()<.55?pick():pick()+' '+pick();
+    addMsg({me:false,name:'Practice bot 🤖',text,wpm:S.wpm});
+  },900);
+}
+
+/* ---------- Peer-to-peer (PeerJS / WebRTC) ---------- */
+const PREFIX='morselink-v1-';
+let peer=null, conn=null, partnerName='Partner', remoteT=null;
+function setStatus(html,cls=''){ const s=$('#status'); s.className='status '+cls; s.innerHTML=html; }
+function resetPeer(){ try{conn&&conn.close()}catch{} try{peer&&peer.destroy()}catch{} peer=null; conn=null; partnerVoice.off(); $('#leaveBtn').hidden=true; }
+function genCode(){ const A='ABCDEFGHJKMNPQRSTUVWXYZ23456789'; return Array.from({length:5},()=>A[Math.random()*A.length|0]).join(''); }
+function needPeerJS(){ if(window.Peer) return true; setStatus('Couldn’t load the connection library. Are you online?','bad'); return false; }
+function onPeerErr(err){
+  const t=err&&err.type;
+  const m={'unavailable-id':'That room code is taken. Click Host again.','peer-unavailable':'No room with that code. Check it, and make sure your partner clicked Host first.',
+    'network':'Can’t reach the matchmaking server. Check your internet.','browser-incompatible':'Peer-to-peer (WebRTC) is blocked on this page. Embedded viewers like artifacts block it. Open the HTML file directly in your browser instead.','server-error':'Matchmaking server error. Try again.'}[t];
+  setStatus(m||('Connection error: '+(t||err)),'bad');
+}
+$('#hostBtn').onclick=()=>{
+  if(!needPeerJS()) return; resetPeer(); const code=genCode();
+  setStatus('Creating room…','wait');
+  peer=new Peer(PREFIX+code);
+  peer.on('open',()=>{ setStatus(`Room code <b>${code}</b>. Send it to your partner`,'wait'); $('#leaveBtn').hidden=false; });
+  peer.on('connection',c=>{ if(conn&&conn.open){ c.close(); return; } setupConn(c); });
+  peer.on('disconnected',()=>{ if(peer&&!peer.destroyed) try{peer.reconnect()}catch{} });
+  peer.on('error',onPeerErr);
+};
+const doJoin=()=>{
+  const code=$('#joinCode').value.trim().toUpperCase().replace(/[^A-Z0-9]/g,'');
+  if(code.length!==5){ toast('Enter the 5-character room code from your partner.'); return; }
+  if(!needPeerJS()) return; resetPeer(); setStatus('Connecting…','wait');
+  peer=new Peer();
+  peer.on('open',()=>setupConn(peer.connect(PREFIX+code,{reliable:true})));
+  peer.on('error',onPeerErr);
+  $('#leaveBtn').hidden=false;
+};
+$('#joinBtn').onclick=doJoin;
+$('#joinCode').addEventListener('keydown',e=>{ if(e.key==='Enter') doJoin(); });
+$('#leaveBtn').onclick=()=>{ resetPeer(); setStatus('Not connected: a practice bot will reply'); sysMsg('You left the room.'); };
+function setupConn(c){
+  conn=c;
+  c.on('open',()=>{ setStatus(`Connected to <b style="letter-spacing:0">${esc(partnerName)}</b>`,'ok'); send({t:'hello',name:S.name||'Anon'}); sysMsg('Connected! Hold Space to key, and press Enter to send.'); });
+  c.on('data',onData);
+  c.on('close',()=>{ if(conn!==c) return; conn=null; partnerVoice.off(); $('#pled').classList.remove('on'); setStatus('Partner disconnected','bad'); sysMsg(partnerName+' left.'); });
+  c.on('error',e=>setStatus('Connection error: '+(e&&e.type||e),'bad'));
+}
+function send(o){ if(conn&&conn.open) try{conn.send(o)}catch{} }
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function onData(d){
+  if(!d||typeof d!=='object') return;
+  switch(d.t){
+    case 'hello':
+      partnerName=String(d.name||'Partner').replace(/[\u0000-\u001f]/g,'').slice(0,16)||'Partner';
+      $('#pname').textContent=partnerName; setStatus(`Connected to <b style="letter-spacing:0">${esc(partnerName)}</b>`,'ok'); break;
+    case 'down':
+      $('#pled').classList.add('on'); if(S.live) partnerVoice.on();
+      clearTimeout(remoteT); remoteT=setTimeout(()=>{ partnerVoice.off(); $('#pled').classList.remove('on'); },4000); break;
+    case 'up':
+      clearTimeout(remoteT); partnerVoice.off(); $('#pled').classList.remove('on'); break;
+    case 'draft': {
+      const buf=typeof d.buf==='string'&&/^[.-]{0,8}$/.test(d.buf)?d.buf:'';
+      const text=clean(d.text);
+      $('#pbuf').textContent=pretty(buf);
+      const pd=$('#pdraft'); pd.replaceChildren();
+      if(text){ if(S.blind) pd.append(morseEl(text)); else pd.textContent='is writing: '+text; }
+      break; }
+    case 'msg': {
+      const text=clean(d.text).trim(); if(!text) return;
+      const wpm=Math.min(40,Math.max(3,+d.wpm||S.wpm));
+      $('#pbuf').textContent=''; $('#pdraft').replaceChildren();
+      addMsg({me:false,name:partnerName,text,wpm}); break; }
+  }
+}
+
+/* ---------- Practice drill ---------- */
+const P={active:false,mode:'listen',lesson:0,cur:null,awaiting:false,nextT:null,
+  stats:store.get('morselink.stats',{}),best:store.get('morselink.best',0),total:0,correct:0,streak:0};
+LESSONS.forEach((l,i)=>{ const o=document.createElement('option'); o.value=i; o.textContent=l.name; $('#plesson').append(o); });
+P.lesson=Math.min(store.get('morselink.lesson',0),LESSONS.length-1); $('#plesson').value=P.lesson;
+$('#plesson').onchange=e=>{ P.lesson=+e.target.value; store.set('morselink.lesson',P.lesson); renderStats(); if(P.active) nextQ(); };
+$('#pmode').onchange=e=>{ P.mode=e.target.value; if(P.active) nextQ(); syncTarget(); };
+$('#phint').onchange=()=>renderHint();
+$('#phide').onchange=e=>$('#chart').classList.toggle('veiled',e.target.checked);
+$('#pstart').onclick=()=>P.active?stopPractice():startPractice();
+$('#preset').onclick=()=>{ P.stats={}; P.best=0; P.total=P.correct=P.streak=0; store.set('morselink.stats',{}); store.set('morselink.best',0); renderStats(); };
+function syncTarget(){ $('#target').hidden=!practiceKeying(); }
+function startPractice(){ P.active=true; P.total=P.correct=P.streak=0; $('#pstart').textContent='Stop'; cancelLetter(); syncTarget(); nextQ(); }
+function stopPractice(){ P.active=false; P.awaiting=false; clearTimeout(P.nextT); $('#pstart').textContent='Start'; $('#pq').textContent='–'; $('#phintTxt').replaceChildren(); $('#pfb').className='fb'; $('#pfb').textContent='Stopped. Press Start to go again.'; syncTarget(); }
+function pickLetter(){
+  const set=[...LESSONS[P.lesson].letters];
+  const w=set.map(c=>{ const s=P.stats[c]||{c:0,n:0}; const miss=s.n?1-s.c/s.n:.5; return (c===P.cur?.15:1)*(.4+miss*2+(s.n<3?.6:0)); });
+  let r=Math.random()*w.reduce((a,b)=>a+b,0);
+  for(let i=0;i<set.length;i++){ r-=w[i]; if(r<=0) return set[i]; } return set[set.length-1];
+}
+function renderHint(){ const h=$('#phintTxt'); h.replaceChildren(); if($('#phint').checked&&P.cur&&(P.mode==='key'||!P.awaiting)) h.append(morseEl(P.cur)); }
+function nextQ(){
+  clearTimeout(P.nextT); P.cur=pickLetter(); P.awaiting=true; cancelLetter();
+  const fb=$('#pfb'); fb.className='fb';
+  if(P.mode==='listen'){ $('#pq').textContent='?'; fb.textContent='Type the letter you heard. Space replays it.'; playText(P.cur); }
+  else { $('#pq').textContent=P.cur; fb.textContent='Key it! Hold Space (or tap J / K), then pause.'; }
+  renderHint();
+}
+function practiceAnswer(ch,code){
+  if(!P.active||!P.awaiting) return;
+  P.awaiting=false; const ok=ch===P.cur, want=MORSE[P.cur];
+  const s=P.stats[P.cur]||(P.stats[P.cur]={c:0,n:0}); s.n++; if(ok) s.c++;
+  P.total++; if(ok){ P.correct++; P.streak++; if(P.streak>P.best) P.best=P.streak; } else P.streak=0;
+  store.set('morselink.stats',P.stats); store.set('morselink.best',P.best);
+  const fb=$('#pfb'); fb.className='fb '+(ok?'ok':'bad'); $('#pq').textContent=P.cur;
+  if(ok) fb.textContent=`✓ ${P.cur} = ${pretty(want)}  (${sound(want)})`;
+  else if(P.mode==='listen'){ fb.textContent=`✗ You typed ${ch} (${pretty(MORSE[ch])}). It was ${P.cur} = ${pretty(want)} (${sound(want)})`; setTimeout(()=>{ if(P.active) playText(P.cur); },350); }
+  else fb.textContent=`✗ You keyed ${pretty(code||'')}${ch?' ('+ch+')':' (not a letter)'}. ${P.cur} is ${pretty(want)} (${sound(want)})`;
+  showCode(want, ok?900:2200); renderHint(); renderStats();
+  P.nextT=setTimeout(()=>{ if(P.active) nextQ(); }, ok?900:2600);
+}
+function renderStats(){
+  $('#pscore').textContent=`${P.correct}/${P.total}`; $('#pstreak').textContent=P.streak; $('#pbest').textContent=P.best;
+  const box=$('#pstats'); box.replaceChildren();
+  for(const c of LESSONS[P.lesson].letters){
+    const s=P.stats[c], el=document.createElement('div'); el.className='st'; el.textContent=c;
+    const sm=document.createElement('small');
+    if(s&&s.n){ const a=s.c/s.n; el.style.background=`hsl(${Math.round(a*120)} 55% 28%)`; sm.textContent=Math.round(a*100)+'%'; }
+    else sm.textContent='new';
+    el.title=`${c}  ${sound(MORSE[c])}`; el.append(sm); el.onclick=()=>previewLetter(c); box.append(el);
+  }
+}
+
+/* ---------- Boot ---------- */
+buildTree(); buildTable(); renderDraft(); renderStats(); updateBuffer();
+sysMsg('Not connected yet? You can still practice: a bot will answer using the letters from your current lesson. To chat with someone, one of you clicks Host and the other enters the code.');
+requestAnimationFrame(tick);
+</script>
+</body>
+</html>
